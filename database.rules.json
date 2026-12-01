@@ -1,0 +1,34 @@
+{
+  "rules": {
+    ".read": true,
+    ".write": true,
+    "users": {
+      "$uid": {
+        ".validate": "newData.hasChildren(['id', 'name', 'password', 'role', 'status', 'createdAt'])"
+      }
+    },
+    "passwordRequests": {
+      "$requestId": {
+        ".validate": "newData.hasChildren(['id', 'name', 'status', 'createdAt'])"
+      }
+    },
+    "terms": {
+      "$termId": {
+        ".validate": "newData.hasChildren(['id', 'name'])",
+        "subjects": {
+          "$subjectId": {
+            ".validate": "newData.hasChildren(['id', 'title', 'category'])"
+          }
+        },
+        "schedule": {
+          "$entryId": {
+            ".validate": "newData.hasChildren(['id', 'userId', 'subjectId', 'day', 'start', 'end', 'createdAt'])"
+          }
+        }
+      }
+    },
+    "settings": {
+      ".validate": "newData.hasChildren(['currentTermId'])"
+    }
+  }
+}
