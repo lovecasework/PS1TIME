@@ -659,7 +659,7 @@ label > span {
   min-width: 1030px;
   display: grid;
   grid-template-columns: 84px repeat(6, minmax(150px, 1fr));
-  grid-template-rows: 42px repeat(28, 74px);
+  grid-template-rows: 42px repeat(var(--slot-count), var(--slot-height));
 }
 
 .time-head,
@@ -693,7 +693,7 @@ label > span {
   position: sticky;
   left: 0;
   z-index: 1;
-  min-height: 74px;
+  min-height: var(--slot-height);
   display: grid;
   place-items: start center;
   background: #fafbfc;
@@ -704,7 +704,7 @@ label > span {
 }
 
 .schedule-cell {
-  min-height: 74px;
+  min-height: var(--slot-height);
   display: grid;
   align-content: start;
   gap: 5px;

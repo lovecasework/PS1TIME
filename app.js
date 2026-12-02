@@ -21,6 +21,8 @@ const USE_REMOTE = !FORCE_LOCAL && CONFIG.useRemoteDatabase !== false && Boolean
 
 const DEFAULT_TERM_ID = "2026-2";
 const DEFAULT_TERM_NAME = "2026학년도 2학기";
+const SCHEDULE_STEP_MINUTES = 60;
+const SCHEDULE_SLOT_HEIGHT = 96;
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat"];
 const DAY_LABELS = {
   mon: "월요일",
@@ -81,6 +83,7 @@ let ui = {
   pendingSubjectId: "",
   editingSubjectId: "",
   editingEntryId: "",
+  adminEntryOpen: false,
   viewTermId: "",
   historyTermId: "",
   passwordQuery: "",
@@ -464,6 +467,7 @@ function renderCompactScheduleSummary(term) {
 
 function renderSchedule(term = viewedTerm(), options = {}) {
   const entries = filteredScheduleEntries(term);
+  const canManage = isAdmin() && !options.readOnly && isViewingCurrentTerm();
   return `
     <section class="panel schedule-panel">
       <div class="panel-head">
@@ -471,12 +475,16 @@ function renderSchedule(term = viewedTerm(), options = {}) {
           <p class="app-kicker">${escapeHtml(term.name)}</p>
           <h2>${options.readOnly ? "이전 학기 시간표" : "전체 시간표"}</h2>
         </div>
-        <button class="secondary-btn" type="button" data-action="download-schedule" data-term-id="${escapeAttr(term.id)}">${icon("download")} 엑셀 저장</button>
+        <div class="row-actions">
+          ${canManage ? `<button class="primary-btn" type="button" data-action="toggle-admin-entry" aria-expanded="${ui.adminEntryOpen}">${icon(ui.adminEntryOpen ? "x" : "plus")} ${ui.adminEntryOpen ? "등록 취소" : "교원 시간표 등록"}</button>` : ""}
+          <button class="secondary-btn" type="button" data-action="download-schedule" data-term-id="${escapeAttr(term.id)}">${icon("download")} 엑셀 저장</button>
+        </div>
       </div>
       ${options.readOnly ? `<span class="past-term-badge">${icon("lock")} 읽기 전용</span>` : renderTermSelector()}
       ${renderScheduleFilters(term)}
       ${renderTimetable(entries)}
     </section>
+    ${canManage && ui.adminEntryOpen ? renderAddEntryPanel(subjectList(term), { admin: true }) : ""}
     <section class="panel">
       <div class="panel-head compact">
         <h2>등록 목록</h2>
@@ -625,8 +633,8 @@ function assignEntryColumns(entries) {
 }
 
 function renderTimetable(entries) {
-  const slots = timeSlots(false); // 28개 슬롯
-  const SLOT_H = 74;
+  const slots = timeSlots(false);
+  const SLOT_H = SCHEDULE_SLOT_HEIGHT;
   const BASE_MIN = 9 * 60;
   const totalH = slots.length * SLOT_H;
 
@@ -648,8 +656,8 @@ function renderTimetable(entries) {
     const assigned = assignEntryColumns(dayEntries);
     const chips = assigned
       .map(({ entry, colIndex, totalCols }) => {
-        const top = ((minutesOf(entry.start) - BASE_MIN) / 30) * SLOT_H;
-        const height = Math.max(((minutesOf(entry.end) - minutesOf(entry.start)) / 30) * SLOT_H - 6, 22);
+        const top = ((minutesOf(entry.start) - BASE_MIN) / SCHEDULE_STEP_MINUTES) * SLOT_H;
+        const height = Math.max(((minutesOf(entry.end) - minutesOf(entry.start)) / SCHEDULE_STEP_MINUTES) * SLOT_H - 6, 22);
         const pct = 100 / totalCols;
         const name = entry.userName || userName(entry.userId);
         const color = professorColor(name);
@@ -669,7 +677,7 @@ function renderTimetable(entries) {
 
   return `
     <div class="timetable-shell">
-      <div class="timetable" role="table" aria-label="전체 시간표">
+      <div class="timetable" role="table" aria-label="전체 시간표" style="--slot-count:${slots.length};--slot-height:${SLOT_H}px">
         ${headers}${timeCells}${bgCells}${dayCols}
       </div>
     </div>
@@ -833,19 +841,43 @@ function renderSubjectPicker(subjects, ownEntries) {
     .join("");
 }
 
-function renderAddEntryPanel(subjects) {
+function renderAddEntryPanel(subjects, options = {}) {
+  const admin = options.admin === true;
+  if (admin) requireAdmin();
+  const users = admin ? approvedTeacherList() : [];
+  if (admin && (!subjects.length || !users.length)) {
+    return `<section class="panel entry-form-panel">
+      <div class="panel-head"><h2>교원 시간표 등록</h2></div>
+      ${emptyState(!subjects.length ? "등록된 과목이 없습니다." : "승인된 교원/강사가 없습니다.")}
+      <button class="secondary-btn" type="button" data-action="nav" data-view="${!subjects.length ? "subjects" : "users"}">${icon(!subjects.length ? "book" : "users")} ${!subjects.length ? "과목 관리" : "사용자 관리"}</button>
+    </section>`;
+  }
   const subject = subjects.find((s) => s.id === ui.pendingSubjectId);
-  if (!subject) return "";
+  if (!admin && !subject) return "";
   return `
     <section class="panel entry-form-panel">
       <div class="panel-head">
         <div>
-          <p class="app-kicker">${escapeHtml(subject.category)}</p>
-          <h2>${escapeHtml(subject.title)}</h2>
+          <p class="app-kicker">${admin ? "관리자" : escapeHtml(subject.category)}</p>
+          <h2>${admin ? "교원 시간표 등록" : escapeHtml(subject.title)}</h2>
         </div>
       </div>
       <form class="form-grid" data-form="save-schedule">
-        <input type="hidden" name="subjectId" value="${subject.id}" />
+        ${admin ? `
+        <label>
+          <span>교원/강사</span>
+          <select name="userId" required>
+            <option value="">교원/강사 선택</option>
+            ${users.map((user) => `<option value="${escapeAttr(user.id)}">${escapeHtml(user.name)}</option>`).join("")}
+          </select>
+        </label>
+        <label class="span-2">
+          <span>과목</span>
+          <select name="subjectId" required>
+            <option value="">과목 선택</option>
+            ${subjects.map((item) => `<option value="${escapeAttr(item.id)}">${escapeHtml(`${item.title} · ${subjectMetaLabel(item)}`)}</option>`).join("")}
+          </select>
+        </label>` : `<input type="hidden" name="subjectId" value="${escapeAttr(subject.id)}" />`}
         <label>
           <span>요일</span>
           <select name="day" required>
@@ -855,16 +887,13 @@ function renderAddEntryPanel(subjects) {
         <label>
           <span>시작</span>
           <select name="start" required>
-            ${timeSlots(false).map((time) => `<option value="${time}">${time}</option>`).join("")}
+            ${renderTimeOptions(false, "09:00")}
           </select>
         </label>
         <label>
           <span>종료</span>
           <select name="end" required>
-            ${timeSlots(true)
-              .filter((time) => time !== "09:00")
-              .map((time) => `<option value="${time}" ${time === "10:30" ? "selected" : ""}>${time}</option>`)
-              .join("")}
+            ${renderTimeOptions(true, "10:00")}
           </select>
         </label>
         <label>
@@ -876,6 +905,7 @@ function renderAddEntryPanel(subjects) {
           <input name="memo" maxlength="80" />
         </label>
         <button class="primary-btn" type="submit">${icon("save")} 저장</button>
+        ${admin ? `<button class="ghost-btn" type="button" data-action="toggle-admin-entry">${icon("x")} 취소</button>` : ""}
       </form>
     </section>
   `;
@@ -966,6 +996,7 @@ function renderEditEntryForm(entry, options = {}) {
         <label>
           <span>교원/강사</span>
           <select name="userId" required>
+            <option value="" ${users.some((user) => user.id === entry.userId) ? "" : "selected"}>교원/강사 선택</option>
             ${users.map((user) => `<option value="${user.id}" ${entry.userId === user.id ? "selected" : ""}>${escapeHtml(user.name)}</option>`).join("")}
           </select>
         </label>
@@ -979,16 +1010,13 @@ function renderEditEntryForm(entry, options = {}) {
         <label>
           <span>시작</span>
           <select name="start" required>
-            ${timeSlots(false).map((time) => `<option value="${time}" ${entry.start === time ? "selected" : ""}>${time}</option>`).join("")}
+            ${renderTimeOptions(false, entry.start, true)}
           </select>
         </label>
         <label>
           <span>종료</span>
           <select name="end" required>
-            ${timeSlots(true)
-              .filter((time) => time !== "09:00")
-              .map((time) => `<option value="${time}" ${entry.end === time ? "selected" : ""}>${time}</option>`)
-              .join("")}
+            ${renderTimeOptions(true, entry.end, true)}
           </select>
         </label>
         <label>
@@ -1369,6 +1397,7 @@ async function handleClick(event) {
         break;
       case "nav":
         resetPasswordVisibility();
+        ui.adminEntryOpen = false;
         if (button.dataset.view === "schedule") ui.viewTermId = "";
         if (button.dataset.view === "schedule-history") ui.filters = { category: "all", userId: "all", keyword: "" };
         ui.view = button.dataset.view || "schedule";
@@ -1411,7 +1440,16 @@ async function handleClick(event) {
         render();
         if (id) document.querySelector(".entry-form-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
         break;
+      case "toggle-admin-entry":
+        requireAdmin();
+        if (!isViewingCurrentTerm()) throw new Error("현재 학기에서 시간표를 등록해 주세요.");
+        ui.adminEntryOpen = !ui.adminEntryOpen;
+        ui.editingEntryId = "";
+        render();
+        if (ui.adminEntryOpen) document.querySelector(".entry-form-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        break;
       case "edit-entry-toggle":
+        ui.adminEntryOpen = false;
         ui.editingEntryId = id || "";
         render();
         break;
@@ -1472,6 +1510,13 @@ async function handleClick(event) {
 }
 
 function handleChange(event) {
+  const entryForm = event.target.closest('form[data-form="save-schedule"], form[data-form="edit-schedule"]');
+  if (entryForm && event.target.name === "start") {
+    if (minutesOf(entryForm.elements.end.value) <= minutesOf(event.target.value)) {
+      entryForm.elements.end.value = formatTime(Math.min(23 * 60, minutesOf(event.target.value) + SCHEDULE_STEP_MINUTES));
+    }
+    return;
+  }
   const action = event.target.dataset.action;
   if (action === "password-search") {
     requireAdmin();
@@ -1489,6 +1534,7 @@ function handleChange(event) {
     ui.pendingSubjectId = "";
     ui.editingSubjectId = "";
     ui.editingEntryId = "";
+    ui.adminEntryOpen = false;
     render();
     return;
   }
@@ -1539,12 +1585,16 @@ async function handleSubmit(event) {
         await editSubject(form.dataset.subjectId, data);
         ui.editingSubjectId = "";
         break;
-      case "save-schedule":
-        await saveScheduleEntry(data);
+      case "save-schedule": {
+        const saved = await saveScheduleEntry(data);
+        if (!saved) return;
         ui.pendingSubjectId = "";
+        ui.adminEntryOpen = false;
+        if (isAdmin()) ui.filters = { category: "all", userId: "all", keyword: "" };
         break;
+      }
       case "edit-schedule":
-        await editScheduleEntry(form.dataset.entryId, data);
+        if (!await editScheduleEntry(form.dataset.entryId, data)) return;
         ui.editingEntryId = "";
         break;
       case "change-password":
@@ -2082,30 +2132,33 @@ async function deleteSubject(id) {
   if (ui.editingSubjectId === id) ui.editingSubjectId = "";
 }
 
-async function saveScheduleEntry({ subjectId, day, start, end, room, memo }) {
-  if (isAdmin()) throw new Error("교원 또는 강사 계정으로 등록해 주세요.");
+async function saveScheduleEntry({ userId, subjectId, day, start, end, room, memo }) {
   if (!isApprovedUser(currentUser)) throw new Error("승인된 사용자만 등록할 수 있습니다.");
+  if (!isViewingCurrentTerm()) throw new Error("현재 학기에서 시간표를 등록해 주세요.");
+
+  const teacher = isAdmin() ? state.users[String(userId || "")] : currentUser;
+  if (!isApprovedUser(teacher) || !["professor", "lecturer"].includes(teacher.role)) {
+    throw new Error("승인된 교원/강사를 선택해 주세요.");
+  }
 
   const term = currentTerm();
   const subject = term.subjects?.[subjectId];
   if (!subject) throw new Error("과목을 선택해 주세요.");
-  if (!DAYS.includes(day)) throw new Error("요일을 선택해 주세요.");
-  if (minutesOf(end) <= minutesOf(start)) throw new Error("종료 시간은 시작 시간보다 늦어야 합니다.");
-  if (minutesOf(start) < 9 * 60 || minutesOf(end) > 23 * 60) throw new Error("시간은 09:00부터 23:00 사이여야 합니다.");
+  validateScheduleTime(day, start, end);
 
   const overlap = scheduleList(term).some(
     (entry) =>
-      entry.userId === currentUser.id &&
+      entry.userId === teacher.id &&
       entry.day === day &&
       rangesOverlap(minutesOf(start), minutesOf(end), minutesOf(entry.start), minutesOf(entry.end)),
   );
-  if (overlap && !confirm("내 시간표에 겹치는 시간이 있습니다. 그래도 저장할까요?")) return;
+  if (overlap && !confirm(`${teacher.name} 교원/강사의 시간표에 겹치는 시간이 있습니다. 그래도 저장할까요?`)) return false;
 
   const id = createId("entry");
   await saveNode(`terms/${term.id}/schedule/${id}`, {
     id,
-    userId: currentUser.id,
-    userName: currentUser.name,
+    userId: teacher.id,
+    userName: teacher.name,
     subjectId,
     subjectTitle: subject.title,
     category: subject.category,
@@ -2119,6 +2172,7 @@ async function saveScheduleEntry({ subjectId, day, start, end, room, memo }) {
     memo: String(memo || "").trim().slice(0, 80),
     createdAt: new Date().toISOString(),
   });
+  return true;
 }
 
 async function editScheduleEntry(id, { userId, subjectTitle, category, grade, code, section, day, start, end, room, memo }) {
@@ -2126,13 +2180,13 @@ async function editScheduleEntry(id, { userId, subjectTitle, category, grade, co
   const entry = term.schedule?.[id];
   if (!entry) throw new Error("시간표 항목을 찾을 수 없습니다.");
   if (!canDeleteEntry(entry)) throw new Error("수정 권한이 없습니다.");
-  if (!DAYS.includes(day)) throw new Error("요일을 선택해 주세요.");
-  if (minutesOf(end) <= minutesOf(start)) throw new Error("종료 시간은 시작 시간보다 늦어야 합니다.");
-  if (minutesOf(start) < 9 * 60 || minutesOf(end) > 23 * 60) throw new Error("시간은 09:00부터 23:00 사이여야 합니다.");
+  validateScheduleTime(day, start, end, entry);
 
   const targetUserId = isAdmin() && userId ? String(userId) : entry.userId;
   const targetUser = state.users[targetUserId];
-  if (!targetUser || !isApprovedUser(targetUser)) throw new Error("교원/강사를 선택해 주세요.");
+  if (!isApprovedUser(targetUser) || !["professor", "lecturer"].includes(targetUser.role)) {
+    throw new Error("승인된 교원/강사를 선택해 주세요.");
+  }
 
   const overlap = scheduleList(term).some(
     (e) =>
@@ -2141,7 +2195,7 @@ async function editScheduleEntry(id, { userId, subjectTitle, category, grade, co
       e.day === day &&
       rangesOverlap(minutesOf(start), minutesOf(end), minutesOf(e.start), minutesOf(e.end)),
   );
-  if (overlap && !confirm("해당 교원/강사의 시간표에 겹치는 시간이 있습니다. 그래도 저장할까요?")) return;
+  if (overlap && !confirm("해당 교원/강사의 시간표에 겹치는 시간이 있습니다. 그래도 저장할까요?")) return false;
 
   const patch = {
     userId: targetUserId,
@@ -2190,6 +2244,7 @@ async function editScheduleEntry(id, { userId, subjectTitle, category, grade, co
   }
 
   await patchNode(`terms/${term.id}/schedule/${id}`, patch);
+  return true;
 }
 
 async function deleteScheduleEntry(id) {
@@ -2234,6 +2289,7 @@ async function changePassword({ currentPassword, newPassword, confirmPassword })
 
 function logout() {
   resetPasswordVisibility();
+  ui.adminEntryOpen = false;
   ui.passwordQuery = "";
   currentUser = null;
   sessionStorage.removeItem(SESSION_KEY);
@@ -2321,7 +2377,7 @@ function userList() {
 }
 
 function approvedTeacherList() {
-  return userList().filter((user) => user.id !== ADMIN_ID && user.status === "approved");
+  return userList().filter((user) => ["professor", "lecturer"].includes(user.role) && user.status === "approved");
 }
 
 function passwordRequestList() {
@@ -2358,11 +2414,35 @@ function timeSlots(includeEnd) {
   const start = 9 * 60;
   const end = 23 * 60;
   const slots = [];
-  for (let minutes = start; minutes <= end; minutes += 30) {
+  for (let minutes = start; minutes <= end; minutes += SCHEDULE_STEP_MINUTES) {
     if (!includeEnd && minutes === end) break;
     slots.push(formatTime(minutes));
   }
   return slots;
+}
+
+function renderTimeOptions(isEnd, selectedTime, preserveExisting = false) {
+  const slots = timeSlots(isEnd).filter((time) => !isEnd || time !== "09:00");
+  const legacy = preserveExisting && isScheduleClock(selectedTime) && !slots.includes(selectedTime);
+  if (legacy) slots.push(selectedTime);
+  return slots.sort((a, b) => minutesOf(a) - minutesOf(b))
+    .map((time) => `<option value="${time}" ${time === selectedTime ? "selected" : ""}>${time}${legacy && time === selectedTime ? " (기존 시간)" : ""}</option>`)
+    .join("");
+}
+
+function isScheduleClock(time) {
+  return /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(String(time || ""));
+}
+
+function validateScheduleTime(day, start, end, existingEntry = {}) {
+  if (!DAYS.includes(day)) throw new Error("요일을 선택해 주세요.");
+  if (!isScheduleClock(start) || !isScheduleClock(end)) throw new Error("시작과 종료 시간을 확인해 주세요.");
+  if (minutesOf(end) <= minutesOf(start)) throw new Error("종료 시간은 시작 시간보다 늦어야 합니다.");
+  if (minutesOf(start) < 9 * 60 || minutesOf(end) > 23 * 60) throw new Error("시간은 09:00부터 23:00 사이여야 합니다.");
+  if ((minutesOf(start) % SCHEDULE_STEP_MINUTES && start !== existingEntry.start) ||
+      (minutesOf(end) % SCHEDULE_STEP_MINUTES && end !== existingEntry.end)) {
+    throw new Error("새로 선택하는 시간은 1시간 단위로 입력해 주세요.");
+  }
 }
 
 function minutesOf(time) {
@@ -2590,7 +2670,7 @@ function scheduleGridRows(entries) {
 
 function scheduleGridCellText(entries, day, slot) {
   const slotStart = minutesOf(slot);
-  const slotEnd = slotStart + 30;
+  const slotEnd = slotStart + SCHEDULE_STEP_MINUTES;
   return sortSchedule(entries.filter((entry) => {
     const entryStart = minutesOf(entry.start);
     return entry.day === day && entryStart >= slotStart && entryStart < slotEnd;
