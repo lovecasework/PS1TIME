@@ -2439,6 +2439,9 @@ function validateScheduleTime(day, start, end, existingEntry = {}) {
   if (!isScheduleClock(start) || !isScheduleClock(end)) throw new Error("시작과 종료 시간을 확인해 주세요.");
   if (minutesOf(end) <= minutesOf(start)) throw new Error("종료 시간은 시작 시간보다 늦어야 합니다.");
   if (minutesOf(start) < 9 * 60 || minutesOf(end) > 23 * 60) throw new Error("시간은 09:00부터 23:00 사이여야 합니다.");
+  if (!isAdmin() && day === "wed" && rangesOverlap(minutesOf(start), minutesOf(end), 11 * 60, 13 * 60)) {
+    throw new Error("수요일 11:00~13:00과 겹치는 수업은 관리자만 등록하거나 수정할 수 있습니다.");
+  }
   if ((minutesOf(start) % SCHEDULE_STEP_MINUTES && start !== existingEntry.start) ||
       (minutesOf(end) % SCHEDULE_STEP_MINUTES && end !== existingEntry.end)) {
     throw new Error("새로 선택하는 시간은 1시간 단위로 입력해 주세요.");
