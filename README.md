@@ -29,7 +29,7 @@
 
 ```js
 window.PS1TIME_CONFIG = {
-  databaseURL: "https://ps1time-c4edc-default-rtdb.firebaseio.com",
+  databaseURL: "https://ps1time-default-rtdb.firebaseio.com",
   useRemoteDatabase: true,
 };
 ```
@@ -65,6 +65,8 @@ Firebase 콘솔의 Realtime Database URL이 다르면 `databaseURL`만 실제 �
 ## Vercel 배포
 
 GitHub 저장소 `https://github.com/lovecasework/PS1TIME`에 이 폴더의 파일을 올린 뒤 Vercel에서 아래처럼 연결하면 됩니다.
+
+게시 팀은 `50325-s-projects`를 사용합니다. Firebase는 기존 `ps1time` 프로젝트의 `ps1time-default-rtdb`를 유지합니다.
 
 - Framework Preset: Other
 - Build Command: 비움
