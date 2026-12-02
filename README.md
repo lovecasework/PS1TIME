@@ -68,6 +68,12 @@ GitHub 저장소 `https://github.com/lovecasework/PS1TIME`에 이 폴더의 파�
 
 게시 팀은 `50325-s-projects`를 사용합니다. Firebase는 기존 `ps1time` 프로젝트의 `ps1time-default-rtdb`를 유지합니다.
 
+현재 배포는 Vercel CLI로 수행합니다. GitHub 자동 배포를 연결하려면 Vercel에 연결된 GitHub 계정에 `lovecasework/PS1TIME` 저장소의 관리자 또는 쓰기 권한이 필요합니다.
+
+```sh
+npx vercel deploy --prod --scope 50325-s-projects --project ps1time
+```
+
 - Framework Preset: Other
 - Build Command: 비움
 - Output Directory: `.`

@@ -1,0 +1,10 @@
+.git
+.vercel
+.env*
+.firebase
+node_modules
+dist
+*.log
+README.md
+firebase.json
+database.rules.json
