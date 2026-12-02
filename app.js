@@ -33,6 +33,7 @@ const DAY_LABELS = {
   sat: "토요일",
 };
 const CATEGORIES = ["학부", "교양", "일반 대학원", "글로벌정책대학원"];
+const PROFESSOR_ORDER = ["김은정", "오영삼", "허원빈", "노법래", "조윤호"];
 
 const PROFESSOR_COLORS = {
   "김은정": "#181a1f",
@@ -59,7 +60,7 @@ const TERM_LIST = (() => {
 })();
 const ROLES = {
   admin: "관리자",
-  professor: "교원",
+  professor: "교수",
   lecturer: "강사",
 };
 const STATUS_LABELS = {
@@ -219,13 +220,6 @@ function renderAuthForm() {
         <label>
           <span>이름</span>
           <input name="name" autocomplete="name" maxlength="24" required />
-        </label>
-        <label>
-          <span>구분</span>
-          <select name="role" required>
-            <option value="professor">교원</option>
-            <option value="lecturer">강사</option>
-          </select>
         </label>
         <label>
           <span>소속</span>
@@ -445,7 +439,7 @@ function metric(label, value) {
 
 function renderCompactScheduleSummary(term) {
   const byUser = groupBy(scheduleList(term), (entry) => entry.userId);
-  const approvedUsers = userList().filter((user) => user.id !== ADMIN_ID && user.status === "approved");
+  const approvedUsers = approvedTeacherList();
   if (!approvedUsers.length) return emptyState("승인된 사용자가 없습니다.");
   return `
     <div class="summary-grid">
@@ -568,7 +562,7 @@ function renderScheduleFilters(term) {
   for (const entry of scheduleList(term)) {
     if (!usersById.has(entry.userId)) usersById.set(entry.userId, { id: entry.userId, name: entry.userName || userName(entry.userId) });
   }
-  const users = [...usersById.values()].sort((a, b) => a.name.localeCompare(b.name, "ko"));
+  const users = [...usersById.values()].sort(compareTeachers);
   return `
     <div class="filterbar">
       <label>
@@ -582,7 +576,7 @@ function renderScheduleFilters(term) {
         <span>교원/강사</span>
         <select data-filter="userId">
           <option value="all">전체</option>
-          ${users.map((user) => `<option value="${user.id}" ${ui.filters.userId === user.id ? "selected" : ""}>${escapeHtml(user.name)}</option>`).join("")}
+          ${renderTeacherOptions(users, ui.filters.userId)}
         </select>
       </label>
       <label class="wide-filter">
@@ -600,7 +594,7 @@ function renderScheduleFilters(term) {
 
 function assignEntryColumns(entries) {
   if (!entries.length) return [];
-  const sorted = [...entries].sort((a, b) => minutesOf(a.start) - minutesOf(b.start));
+  const sorted = sortSchedule(entries);
   const colEnds = [];
   const assigned = [];
 
@@ -868,7 +862,7 @@ function renderAddEntryPanel(subjects, options = {}) {
           <span>교원/강사</span>
           <select name="userId" required>
             <option value="">교원/강사 선택</option>
-            ${users.map((user) => `<option value="${escapeAttr(user.id)}">${escapeHtml(user.name)}</option>`).join("")}
+            ${renderTeacherOptions(users)}
           </select>
         </label>
         <label class="span-2">
@@ -997,7 +991,7 @@ function renderEditEntryForm(entry, options = {}) {
           <span>교원/강사</span>
           <select name="userId" required>
             <option value="" ${users.some((user) => user.id === entry.userId) ? "" : "selected"}>교원/강사 선택</option>
-            ${users.map((user) => `<option value="${user.id}" ${entry.userId === user.id ? "selected" : ""}>${escapeHtml(user.name)}</option>`).join("")}
+            ${renderTeacherOptions(users, entry.userId)}
           </select>
         </label>
         ` : ""}
@@ -1628,7 +1622,7 @@ async function login({ name, password }) {
   ui.view = isAdmin(user) ? "admin-overview" : "schedule";
 }
 
-async function signup({ name, role, department, password, confirmPassword }) {
+async function signup({ name, department, password, confirmPassword }) {
   const cleanName = String(name || "").trim();
   const cleanPassword = String(password || "").trim();
   const cleanDepartment = String(department || "사회복지학과").trim();
@@ -1643,7 +1637,7 @@ async function signup({ name, role, department, password, confirmPassword }) {
     id,
     name: cleanName,
     password: cleanPassword,
-    role: role === "lecturer" ? "lecturer" : "professor",
+    role: teacherRole(cleanName),
     status: "pending",
     department: cleanDepartment.slice(0, 40),
     createdAt: new Date().toISOString(),
@@ -2000,7 +1994,7 @@ function getOrCreateImportedTeacher(name, users, usersByName, newUsers, now) {
     id,
     name,
     password: createRandomPin(),
-    role: "professor",
+    role: teacherRole(name),
     status: "approved",
     department: "사회복지학과",
     createdAt: now,
@@ -2352,6 +2346,11 @@ function sortSchedule(entries) {
     if (byDay) return byDay;
     const byTime = minutesOf(a.start) - minutesOf(b.start);
     if (byTime) return byTime;
+    const byTeacher = compareTeachers(
+      { id: a.userId, name: state.users[a.userId]?.name || a.userName },
+      { id: b.userId, name: state.users[b.userId]?.name || b.userName },
+    );
+    if (byTeacher) return byTeacher;
     return String(a.subjectTitle || "").localeCompare(String(b.subjectTitle || ""), "ko");
   });
 }
@@ -2369,11 +2368,32 @@ function filteredScheduleEntries(term) {
 }
 
 function userList() {
-  return Object.values(state.users || {}).sort((a, b) => {
-    if (a.id === ADMIN_ID) return -1;
-    if (b.id === ADMIN_ID) return 1;
-    return String(a.name || "").localeCompare(String(b.name || ""), "ko");
-  });
+  return Object.values(state.users || {}).sort(compareTeachers);
+}
+
+function teacherRole(name) {
+  return PROFESSOR_ORDER.includes(normalizeName(name)) ? "professor" : "lecturer";
+}
+
+function compareTeachers(a, b) {
+  const byAdmin = Number(b.id === ADMIN_ID) - Number(a.id === ADMIN_ID);
+  if (byAdmin) return byAdmin;
+  const aIndex = PROFESSOR_ORDER.indexOf(normalizeName(a.name));
+  const bIndex = PROFESSOR_ORDER.indexOf(normalizeName(b.name));
+  const byProfessor = (aIndex < 0 ? PROFESSOR_ORDER.length : aIndex) - (bIndex < 0 ? PROFESSOR_ORDER.length : bIndex);
+  if (byProfessor) return byProfessor;
+  return String(a.name || "").localeCompare(String(b.name || ""), "ko") ||
+    String(a.id || "").localeCompare(String(b.id || ""), "ko");
+}
+
+function renderTeacherOptions(users, selectedId = "") {
+  return ["professor", "lecturer"].map((role) => {
+    const group = users.filter((user) => teacherRole(user.name) === role).sort(compareTeachers);
+    if (!group.length) return "";
+    return `<optgroup label="${ROLES[role]}">${group.map((user) =>
+      `<option value="${escapeAttr(user.id)}" ${selectedId === user.id ? "selected" : ""}>${escapeHtml(user.name)}</option>`,
+    ).join("")}</optgroup>`;
+  }).join("");
 }
 
 function approvedTeacherList() {
@@ -2815,7 +2835,15 @@ function normalizeDatabase(data) {
   const clean = createEmptyState();
   if (!isPlainObject(data)) return clean;
 
-  clean.users = isPlainObject(data.users) ? data.users : {};
+  clean.users = Object.fromEntries(
+    Object.entries(isPlainObject(data.users) ? data.users : {})
+      .filter(([, user]) => isPlainObject(user))
+      .map(([id, user]) => [id, {
+        ...user,
+        id,
+        role: id === ADMIN_ID ? user.role : teacherRole(user.name),
+      }]),
+  );
   clean.passwordRequests = isPlainObject(data.passwordRequests) ? data.passwordRequests : {};
   clean.settings = {
     ...clean.settings,
