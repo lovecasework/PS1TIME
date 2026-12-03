@@ -649,10 +649,17 @@ label > span {
 }
 
 .timetable-shell {
+  max-width: 100%;
   overflow: auto;
+  isolation: isolate;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: #fff;
+}
+
+.timetable-shell:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
 }
 
 .timetable {
@@ -674,7 +681,7 @@ label > span {
 .day-head {
   position: sticky;
   top: 0;
-  z-index: 2;
+  z-index: 4;
   min-height: 42px;
   display: grid;
   place-items: center;
@@ -686,13 +693,13 @@ label > span {
 
 .time-head {
   left: 0;
-  z-index: 3;
+  z-index: 5;
 }
 
 .time-cell {
   position: sticky;
   left: 0;
-  z-index: 1;
+  z-index: 3;
   min-height: var(--slot-height);
   display: grid;
   place-items: start center;
@@ -1096,10 +1103,6 @@ label > span {
   padding: 10px;
 }
 
-/* 모바일 시간표: 데스크톱에서 숨김 */
-.timetable-mobile { display: none; }
-.timetable-shell  { display: block; }
-
 @media (max-width: 1120px) {
   .auth-layout {
     grid-template-columns: 1fr;
@@ -1124,6 +1127,12 @@ label > span {
 }
 
 @media (max-width: 900px) {
+  .timetable-shell {
+    max-height: 72vh;
+    max-height: 72dvh;
+    overscroll-behavior-x: contain;
+  }
+
   .dashboard {
     grid-template-columns: 1fr;
   }
@@ -1236,83 +1245,8 @@ label > span {
     flex-direction: column;
   }
 
-  /* 모바일에서 그리드 시간표 숨기고 카드형 뷰 표시 */
-  .timetable-shell { display: none; }
-  .timetable-mobile { display: grid; gap: 10px; }
-
-  .tm-day-block {
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    overflow: hidden;
+  .timetable {
+    min-width: 850px;
+    grid-template-columns: 60px repeat(6, minmax(130px, 1fr));
   }
-
-  .tm-day-head {
-    min-height: 36px;
-    display: flex;
-    align-items: center;
-    padding: 0 12px;
-    background: var(--graphite-2);
-    color: #fff;
-    font-size: 13px;
-    font-weight: 900;
-  }
-
-  .tm-day-empty {
-    padding: 10px 12px;
-    color: var(--muted);
-    font-size: 12px;
-    font-weight: 800;
-  }
-
-  .tm-entry {
-    display: grid;
-    grid-template-columns: 56px minmax(0,1fr);
-    gap: 0;
-    border-top: 1px solid var(--line);
-  }
-
-  .tm-time {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 10px 4px;
-    background: #fafbfc;
-    color: var(--muted);
-    font-size: 11px;
-    font-weight: 900;
-    text-align: center;
-    line-height: 1.4;
-    border-right: 1px solid var(--line);
-  }
-
-  .tm-info {
-    padding: 8px 10px;
-  }
-
-  .tm-info strong {
-    display: block;
-    font-size: 13px;
-    margin-bottom: 3px;
-  }
-
-  .tm-info span {
-    display: block;
-    color: var(--muted);
-    font-size: 11px;
-    font-weight: 800;
-  }
-
-  .tm-info em {
-    display: block;
-    margin-top: 2px;
-    color: var(--muted);
-    font-size: 11px;
-    font-style: normal;
-    font-weight: 800;
-  }
-
-  .tm-entry.undergrad .tm-info { border-left: 3px solid var(--brand); }
-  .tm-entry.graduate  .tm-info { border-left: 3px solid var(--graphite); }
-  .tm-entry.global    .tm-info { border-left: 3px solid var(--metal); }
-  .tm-entry.liberal   .tm-info { border-left: 3px solid var(--green); }
 }

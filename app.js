@@ -670,49 +670,10 @@ function renderTimetable(entries) {
   }).join("");
 
   return `
-    <div class="timetable-shell">
+    <div class="timetable-shell" role="region" aria-label="요일별 전체 시간표" tabindex="0">
       <div class="timetable" role="table" aria-label="전체 시간표" style="--slot-count:${slots.length};--slot-height:${SLOT_H}px">
         ${headers}${timeCells}${bgCells}${dayCols}
       </div>
-    </div>
-    ${renderMobileTimetable(entries)}
-  `;
-}
-
-function renderMobileTimetable(entries) {
-  const sorted = sortSchedule(entries);
-  return `
-    <div class="timetable-mobile">
-      ${DAYS.map((day) => {
-        const dayEntries = sorted.filter((e) => e.day === day);
-        return `
-          <div class="tm-day-block">
-            <div class="tm-day-head">${DAY_LABELS[day]}</div>
-            ${
-              dayEntries.length
-                ? dayEntries
-                    .map(
-                      (e) => {
-                        const n = e.userName || userName(e.userId);
-                        const c = professorColor(n);
-                        return `
-                        <div class="tm-entry ${categoryClass(e.category)}">
-                          <div class="tm-time">${e.start}<br/>↓<br/>${e.end}</div>
-                          <div class="tm-info">
-                            <strong>${escapeHtml(e.subjectTitle)}</strong>
-                            <span><b style="color:${c};font-weight:700">${escapeHtml(n)}</b></span>
-                            <span>${escapeHtml(e.category)}</span>
-                            ${e.room ? `<em>🏫 ${escapeHtml(e.room)}</em>` : ""}
-                          </div>
-                        </div>
-                      `},
-                    )
-                    .join("")
-                : `<div class="tm-day-empty">수업 없음</div>`
-            }
-          </div>
-        `;
-      }).join("")}
     </div>
   `;
 }
