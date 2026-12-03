@@ -1216,6 +1216,14 @@ label > span {
   padding: 10px;
 }
 
+span.teacher-name {
+  display: inline;
+  color: var(--teacher-color);
+  font-size: inherit;
+  line-height: inherit;
+  font-weight: 700;
+}
+
 @media (max-width: 1120px) {
   .auth-layout {
     grid-template-columns: 1fr;

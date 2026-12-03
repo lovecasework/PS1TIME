@@ -39,19 +39,25 @@ const CATEGORIES = ["학부", "교양", "일반 대학원", "글로벌정책대�
 const PROFESSOR_ORDER = ["김은정", "오영삼", "허원빈", "노법래", "조윤호"];
 
 const PROFESSOR_COLORS = {
-  "김은정": "#181a1f",
-  "오영삼": "#d63384",
-  "허원빈": "#1565c0",
-  "노법래": "#2e7d32",
+  "김은정": "#5b6470",
+  "오영삼": "#b42373",
+  "허원빈": "#165db4",
+  "노법래": "#806000",
+  "조윤호": "#7541ad",
 };
-const COLOR_PALETTE = ["#7b1fa2", "#e64a19", "#0277bd", "#00796b", "#f57c00", "#5d4037", "#c2185b", "#455a64"];
+const COLOR_PALETTE = ["#33665a", "#9b461e", "#315f8c", "#6c4b94", "#893b55", "#536128", "#474f78"];
 
 function professorColor(name) {
-  if (!name) return "#68717f";
-  if (PROFESSOR_COLORS[name]) return PROFESSOR_COLORS[name];
+  const key = normalizeName(name);
+  if (!key) return "#5b6470";
+  if (PROFESSOR_COLORS[key]) return PROFESSOR_COLORS[key];
   let hash = 0;
-  for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) & 0xffffffff;
+  for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) & 0xffffffff;
   return COLOR_PALETTE[Math.abs(hash) % COLOR_PALETTE.length];
+}
+
+function renderTeacherName(name, className = "") {
+  return `<span class="teacher-name ${escapeAttr(className)}" style="--teacher-color:${professorColor(name)}">${escapeHtml(name)}</span>`;
 }
 const TERM_LIST = (() => {
   const list = [];
@@ -294,7 +300,7 @@ function renderApprovalGate() {
       <section class="status-panel">
         <img src="./assets/ps1-logo.png" alt="PS1TIME" />
         <p class="app-kicker">PS1TIME</p>
-        <h1>${escapeHtml(currentUser.name)}님</h1>
+        <h1>${renderTeacherName(currentUser.name)}님</h1>
         <div class="status-badge ${status}">${STATUS_LABELS[status] || "확인 필요"}</div>
         <div class="button-row">
           <button class="secondary-btn" type="button" data-action="refresh">${icon("refresh")} 새로고침</button>
@@ -338,7 +344,7 @@ function renderDashboard() {
         <header class="topbar">
           <div>
             <p class="app-kicker">${ROLES[currentUser.role] || "사용자"}</p>
-            <h1>${escapeHtml(currentUser.name)}</h1>
+            <h1>${isAdmin() ? escapeHtml(currentUser.name) : renderTeacherName(currentUser.name)}</h1>
           </div>
           <div class="top-actions">
             <span class="sync-badge ${ui.remoteMode}">${escapeHtml(ui.remoteMessage)}</span>
@@ -454,7 +460,7 @@ function renderCompactScheduleSummary(term) {
           const count = (byUser[user.id] || []).length;
           return `
             <div class="summary-item">
-              <strong>${escapeHtml(user.name)}</strong>
+              <strong>${renderTeacherName(user.name)}</strong>
               <span>${ROLES[user.role] || "사용자"}</span>
               <b>${count}개</b>
             </div>
@@ -666,7 +672,7 @@ function renderTimetable(entries, termId = viewedTerm().id) {
             style="--entry-fill:${fill};top:${top + 3}px;height:${height}px;left:calc(${colIndex * pct}% + 3px);width:calc(${pct}% - 6px);">
             <span class="entry-content">
               <strong>${escapeHtml(entry.subjectTitle)}</strong>
-              <span class="chip-name">${escapeHtml(name)}</span>
+              ${renderTeacherName(name, "chip-name")}
               <span class="chip-time">${entry.start}-${entry.end}</span>
               <span class="chip-meta">${escapeHtml([entry.category, entry.room].filter(Boolean).join(" · "))}</span>
             </span>
@@ -761,7 +767,7 @@ function openEntryDetails(id, termId) {
       <button class="icon-btn" type="button" data-action="close-entry-detail" aria-label="상세 정보 닫기" title="닫기">${icon("x")}</button>
     </div>
     <h2 id="entry-detail-title">${escapeHtml(entry.subjectTitle)}</h2>
-    <dl>${fields.map(([label, value]) => `<div><dt>${label}</dt><dd>${escapeHtml(value)}</dd></div>`).join("")}</dl>
+    <dl>${fields.map(([label, value]) => `<div><dt>${label}</dt><dd>${label === "교원/강사" ? renderTeacherName(value) : escapeHtml(value)}</dd></div>`).join("")}</dl>
   </dialog>`);
   const dialog = document.querySelector(".entry-details");
   dialog.addEventListener("close", () => dialog.remove());
@@ -781,7 +787,7 @@ function renderTimetableCell(entries, day, slot) {
           (entry) => `
             <article class="entry-chip ${categoryClass(entry.category)}">
               <strong>${escapeHtml(entry.subjectTitle)}</strong>
-              <span>${entry.start}-${entry.end} · ${escapeHtml(entry.userName || userName(entry.userId))}</span>
+              <span>${entry.start}-${entry.end} · ${renderTeacherName(entry.userName || userName(entry.userId))}</span>
               ${entry.room ? `<em>${escapeHtml(entry.room)}</em>` : ""}
             </article>
           `,
@@ -801,7 +807,7 @@ function renderEntryTable(entries, isCurrent = true) {
             <div class="data-row${isEditing ? " editing-row" : ""}">
               <div>
                 <strong>${escapeHtml(entry.subjectTitle)}</strong>
-                <span>${escapeHtml(entry.userName || userName(entry.userId))} · ${DAY_LABELS[entry.day]} ${entry.start}-${entry.end} · ${escapeHtml(entryMetaLabel(entry))}</span>
+                <span>${renderTeacherName(entry.userName || userName(entry.userId))} · ${DAY_LABELS[entry.day]} ${entry.start}-${entry.end} · ${escapeHtml(entryMetaLabel(entry))}</span>
                 ${entry.room || entry.memo ? `<small>${escapeHtml([entry.room, entry.memo].filter(Boolean).join(" · "))}</small>` : ""}
               </div>
               ${isCurrent && canDeleteEntry(entry) ? `
@@ -990,7 +996,7 @@ function renderMyEntryList(entries, isCurrent = true) {
             <div class="data-row${isEditing ? " editing-row" : ""}">
               <div>
                 <strong>${escapeHtml(entry.subjectTitle)}</strong>
-                <span>${escapeHtml(entry.userName || userName(entry.userId))} · ${DAY_LABELS[entry.day]} ${entry.start}-${entry.end} · ${escapeHtml(entryMetaLabel(entry))}</span>
+                <span>${renderTeacherName(entry.userName || userName(entry.userId))} · ${DAY_LABELS[entry.day]} ${entry.start}-${entry.end} · ${escapeHtml(entryMetaLabel(entry))}</span>
                 ${entry.room || entry.memo ? `<small>${escapeHtml([entry.room, entry.memo].filter(Boolean).join(" · "))}</small>` : ""}
               </div>
               ${isCurrent ? `
@@ -1273,7 +1279,7 @@ function renderApprovalRow(user) {
   return `
     <div class="data-row">
       <div>
-        <strong>${escapeHtml(user.name)}</strong>
+        <strong>${renderTeacherName(user.name)}</strong>
         <span>${ROLES[user.role] || "사용자"} · ${escapeHtml(user.department || "")} · ${formatDate(user.createdAt)}</span>
       </div>
       <div class="row-actions">
@@ -1304,7 +1310,7 @@ function renderUserRow(user) {
   return `
     <div class="data-row">
       <div>
-        <strong>${escapeHtml(user.name)}</strong>
+        <strong>${isRoot ? escapeHtml(user.name) : renderTeacherName(user.name)}</strong>
         <span>${ROLES[user.role] || "사용자"} · ${STATUS_LABELS[user.status] || user.status} · ${escapeHtml(user.department || "")}</span>
         <small>가입일 ${formatDate(user.createdAt)}${user.updatedAt ? ` · 수정 ${formatDate(user.updatedAt)}` : ""}</small>
       </div>
@@ -1363,7 +1369,7 @@ function renderAllPasswords() {
         ${users.map((user) => {
           const visible = ui.showAllPasswords || ui.visiblePasswordIds.includes(user.id);
           return `<div class="password-row">
-            <div class="password-user"><strong>${escapeHtml(user.name)}</strong>
+            <div class="password-user"><strong>${user.id === ADMIN_ID ? escapeHtml(user.name) : renderTeacherName(user.name)}</strong>
               <span>${escapeHtml([ROLES[user.role] || "사용자", STATUS_LABELS[user.status] || user.status, user.department].filter(Boolean).join(" · "))}</span>
             </div>
             <div class="password-value">
@@ -1383,7 +1389,7 @@ function renderPasswordRequestRow(request) {
   return `
     <div class="data-row">
       <div>
-        <strong>${escapeHtml(request.name)}</strong>
+        <strong>${renderTeacherName(request.name)}</strong>
         <span>${request.status === "open" ? "요청 중" : "확인 완료"} · ${formatDateTime(request.createdAt)}</span>
         ${request.message ? `<small>${escapeHtml(request.message)}</small>` : ""}
         <code class="password-code">${escapeHtml(password)}</code>
@@ -2455,7 +2461,7 @@ function renderTeacherOptions(users, selectedId = "") {
     const group = users.filter((user) => teacherRole(user.name) === role).sort(compareTeachers);
     if (!group.length) return "";
     return `<optgroup label="${ROLES[role]}">${group.map((user) =>
-      `<option value="${escapeAttr(user.id)}" ${selectedId === user.id ? "selected" : ""}>${escapeHtml(user.name)}</option>`,
+      `<option value="${escapeAttr(user.id)}" style="color:${professorColor(user.name)}" ${selectedId === user.id ? "selected" : ""}>${escapeHtml(user.name)}</option>`,
     ).join("")}</optgroup>`;
   }).join("");
 }
