@@ -23,6 +23,9 @@ const DEFAULT_TERM_ID = "2026-2";
 const DEFAULT_TERM_NAME = "2026학년도 2학기";
 const SCHEDULE_STEP_MINUTES = 60;
 const SCHEDULE_SLOT_HEIGHT = 96;
+const SCHEDULE_HEADER_HEIGHT = 36;
+const SCHEDULE_TIME_WIDTH = 44;
+const SCHEDULE_ENTRY_WIDTH = 144;
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat"];
 const DAY_LABELS = {
   mon: "월요일",
@@ -97,6 +100,8 @@ document.addEventListener("DOMContentLoaded", init);
 document.addEventListener("click", handleClick);
 document.addEventListener("change", handleChange);
 document.addEventListener("submit", handleSubmit);
+window.addEventListener("resize", () => requestAnimationFrame(layoutTimetables));
+document.fonts?.ready.then(() => layoutTimetables());
 
 async function init() {
   renderLoading();
@@ -176,6 +181,7 @@ function render() {
   }
 
   app.innerHTML = renderDashboard();
+  layoutTimetables();
 }
 
 function renderAuth() {
@@ -476,7 +482,7 @@ function renderSchedule(term = viewedTerm(), options = {}) {
       </div>
       ${options.readOnly ? `<span class="past-term-badge">${icon("lock")} 읽기 전용</span>` : renderTermSelector()}
       ${renderScheduleFilters(term)}
-      ${renderTimetable(entries)}
+      ${renderTimetable(entries, term.id)}
     </section>
     ${canManage && ui.adminEntryOpen ? renderAddEntryPanel(subjectList(term), { admin: true }) : ""}
     <section class="panel">
@@ -595,46 +601,45 @@ function renderScheduleFilters(term) {
 function assignEntryColumns(entries) {
   if (!entries.length) return [];
   const sorted = sortSchedule(entries);
-  const colEnds = [];
-  const assigned = [];
-
+  const groups = [];
+  let group = [];
+  let groupEnd = -Infinity;
   for (const entry of sorted) {
     const start = minutesOf(entry.start);
-    let placed = false;
-    for (let i = 0; i < colEnds.length; i++) {
-      if (colEnds[i] <= start) {
-        assigned.push({ entry, col: i });
-        colEnds[i] = minutesOf(entry.end);
-        placed = true;
-        break;
-      }
+    if (group.length && start >= groupEnd) {
+      groups.push(group);
+      group = [];
+      groupEnd = -Infinity;
     }
-    if (!placed) {
-      assigned.push({ entry, col: colEnds.length });
-      colEnds.push(minutesOf(entry.end));
-    }
+    group.push(entry);
+    groupEnd = Math.max(groupEnd, minutesOf(entry.end));
   }
-
-  return assigned.map(({ entry, col }) => {
-    const s = minutesOf(entry.start);
-    const e = minutesOf(entry.end);
-    const concurrent = assigned.filter(({ entry: x }) =>
-      rangesOverlap(s, e, minutesOf(x.start), minutesOf(x.end))
-    );
-    const totalCols = Math.max(...concurrent.map((a) => a.col)) + 1;
-    return { entry, colIndex: col, totalCols };
+  groups.push(group);
+  return groups.flatMap((items) => {
+    const columnEnds = [];
+    const assigned = items.map((entry) => {
+      let colIndex = columnEnds.findIndex((end) => end <= minutesOf(entry.start));
+      if (colIndex < 0) colIndex = columnEnds.length;
+      columnEnds[colIndex] = minutesOf(entry.end);
+      return { entry, colIndex };
+    });
+    return assigned.map((item) => ({ ...item, totalCols: columnEnds.length }));
   });
 }
 
-function renderTimetable(entries) {
+function renderTimetable(entries, termId = viewedTerm().id) {
   const slots = timeSlots(false);
   const SLOT_H = SCHEDULE_SLOT_HEIGHT;
   const BASE_MIN = 9 * 60;
   const totalH = slots.length * SLOT_H;
+  const dayLayouts = DAYS.map((day) => assignEntryColumns(entries.filter((entry) => entry.day === day)));
+  const dayWidths = dayLayouts.map((items) => Math.max(1, ...items.map((item) => item.totalCols)) * SCHEDULE_ENTRY_WIDTH);
+  const minWidth = SCHEDULE_TIME_WIDTH + dayWidths.reduce((sum, width) => sum + width, 0);
+  const columns = `${SCHEDULE_TIME_WIDTH}px ${dayWidths.map((width) => `minmax(${width}px, 1fr)`).join(" ")}`;
 
   const headers = [
     `<div class="time-head" style="grid-row:1;grid-column:1">시간</div>`,
-    ...DAYS.map((day, i) => `<div class="day-head" style="grid-row:1;grid-column:${i + 2}">${DAY_LABELS[day]}</div>`),
+    ...DAYS.map((day, i) => `<div class="day-head" data-day="${day}" style="grid-row:1;grid-column:${i + 2}"><span>${DAY_LABELS[day]}</span></div>`),
   ].join("");
 
   const timeCells = slots
@@ -646,23 +651,26 @@ function renderTimetable(entries) {
     .join("");
 
   const dayCols = DAYS.map((day, j) => {
-    const dayEntries = entries.filter((e) => e.day === day);
-    const assigned = assignEntryColumns(dayEntries);
+    const assigned = dayLayouts[j];
     const chips = assigned
       .map(({ entry, colIndex, totalCols }) => {
         const top = ((minutesOf(entry.start) - BASE_MIN) / SCHEDULE_STEP_MINUTES) * SLOT_H;
         const height = Math.max(((minutesOf(entry.end) - minutesOf(entry.start)) / SCHEDULE_STEP_MINUTES) * SLOT_H - 6, 22);
         const pct = 100 / totalCols;
         const name = entry.userName || userName(entry.userId);
-        const color = professorColor(name);
+        const fill = scheduleEntryFill(entry);
         return `
-          <article class="entry-chip ${categoryClass(entry.category)}"
-            style="position:absolute;top:${top + 3}px;height:${height}px;left:calc(${colIndex * pct}% + 3px);width:calc(${pct}% - 6px);overflow:hidden;">
-            <strong>${escapeHtml(entry.subjectTitle)}</strong>
-            <span>${entry.start}-${entry.end}</span>
-            <span class="chip-name" style="color:${color}">${escapeHtml(name)}</span>
-            ${entry.room ? `<em>${escapeHtml(entry.room)}</em>` : ""}
-          </article>
+          <button type="button" class="entry-chip ${categoryClass(entry.category)}" data-action="show-entry-detail"
+            data-id="${escapeAttr(entry.id)}" data-term-id="${escapeAttr(termId)}" data-start="${escapeAttr(entry.start)}" data-end="${escapeAttr(entry.end)}"
+            aria-label="${escapeAttr(`${entry.subjectTitle}, ${name}, ${DAY_LABELS[day]} ${entry.start}-${entry.end}`)}"
+            style="--entry-fill:${fill};top:${top + 3}px;height:${height}px;left:calc(${colIndex * pct}% + 3px);width:calc(${pct}% - 6px);">
+            <span class="entry-content">
+              <strong>${escapeHtml(entry.subjectTitle)}</strong>
+              <span class="chip-name">${escapeHtml(name)}</span>
+              <span class="chip-time">${entry.start}-${entry.end}</span>
+              <span class="chip-meta">${escapeHtml([entry.category, entry.room].filter(Boolean).join(" · "))}</span>
+            </span>
+          </button>
         `;
       })
       .join("");
@@ -670,12 +678,98 @@ function renderTimetable(entries) {
   }).join("");
 
   return `
+    <nav class="weekday-nav" aria-label="시간표 요일 이동">
+      ${DAYS.map((day) => `<button type="button" data-action="jump-schedule-day" data-day="${day}" aria-label="${DAY_LABELS[day]}로 이동">${DAY_LABELS[day].slice(0, 1)}</button>`).join("")}
+    </nav>
     <div class="timetable-shell" role="region" aria-label="요일별 전체 시간표" tabindex="0">
-      <div class="timetable" role="table" aria-label="전체 시간표" style="--slot-count:${slots.length};--slot-height:${SLOT_H}px">
+      <div class="timetable" role="table" aria-label="전체 시간표" style="--slot-count:${slots.length};--slot-height:${SLOT_H}px;--header-height:${SCHEDULE_HEADER_HEIGHT}px;--timetable-min-width:${minWidth}px;--timetable-columns:${columns}">
         ${headers}${timeCells}${bgCells}${dayCols}
       </div>
     </div>
   `;
+}
+
+function scheduleEntryFill(entry) {
+  const colors = ["#d9eee7", "#e3edf8", "#f7e2e8", "#f9eccf", "#e9e4f5", "#e5edda"];
+  const key = `${entry.subjectTitle || ""}|${entry.category || ""}`;
+  const hash = Array.from(key).reduce((value, char) => (value * 31 + char.charCodeAt(0)) >>> 0, 0);
+  return colors[hash % colors.length];
+}
+
+function layoutTimetables() {
+  for (const table of document.querySelectorAll(".timetable")) {
+    const heights = timeSlots(false).map(() => SCHEDULE_SLOT_HEIGHT);
+    const chips = [...table.querySelectorAll(".entry-chip[data-start]")];
+    // Expand only the affected hour rows to keep every event's wrapped text visible.
+    for (const chip of chips) {
+      const start = minutesOf(chip.dataset.start) - 9 * 60;
+      const end = minutesOf(chip.dataset.end) - 9 * 60;
+      const portions = heights.map((_, index) => Math.max(0, Math.min(end, (index + 1) * 60) - Math.max(start, index * 60)) / 60);
+      const duration = portions.reduce((sum, part) => sum + part, 0);
+      if (!duration) continue;
+      const available = portions.reduce((sum, part, index) => sum + part * heights[index], 0);
+      const required = Math.ceil(chip.querySelector(".entry-content").getBoundingClientRect().height) + 24;
+      if (required > available) {
+        const extra = (required - available) / duration;
+        portions.forEach((part, index) => { if (part) heights[index] += extra; });
+      }
+    }
+    const rows = heights.map(Math.ceil);
+    const offsets = [0];
+    rows.forEach((height) => offsets.push(offsets[offsets.length - 1] + height));
+    const position = (time) => {
+      const hour = Math.max(0, Math.min(rows.length, (minutesOf(time) - 9 * 60) / 60));
+      const index = Math.floor(hour);
+      return offsets[index] + (rows[index] || 0) * (hour - index);
+    };
+    table.style.gridTemplateRows = `${SCHEDULE_HEADER_HEIGHT}px ${rows.map((height) => `${height}px`).join(" ")}`;
+    table.querySelectorAll(".day-col-wrap").forEach((column) => { column.style.height = `${offsets[offsets.length - 1]}px`; });
+    chips.forEach((chip) => {
+      const start = position(chip.dataset.start);
+      chip.style.top = `${start + 3}px`;
+      chip.style.height = `${position(chip.dataset.end) - start - 6}px`;
+    });
+  }
+}
+
+function jumpScheduleDay(button) {
+  const panel = button.closest(".schedule-panel");
+  const shell = panel?.querySelector(".timetable-shell");
+  const header = shell?.querySelector(`.day-head[data-day="${button.dataset.day}"]`);
+  if (!header) return;
+  const left = shell.scrollLeft + header.getBoundingClientRect().left - shell.getBoundingClientRect().left - SCHEDULE_TIME_WIDTH - 1;
+  shell.scrollTo({ left, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+}
+
+function openEntryDetails(id, termId) {
+  const term = state.terms[termId];
+  const entry = term?.schedule?.[id];
+  if (!entry) throw new Error("시간표 항목을 찾을 수 없습니다.");
+  const previous = document.querySelector(".entry-details");
+  if (previous) {
+    previous.close();
+    previous.remove();
+  }
+  const fields = [
+    ["교원/강사", entry.userName || userName(entry.userId)],
+    ["시간", `${DAY_LABELS[entry.day]} ${entry.start}-${entry.end}`],
+    ["구분", entry.category], ["강의실", entry.room], ["학년", entry.grade],
+    ["과목코드", entry.code], ["분반", entry.section], ["메모", entry.memo],
+  ].filter(([, value]) => value);
+  app.insertAdjacentHTML("beforeend", `<dialog class="entry-details" aria-labelledby="entry-detail-title">
+    <div class="entry-detail-head"><p>${escapeHtml(term.name)}</p>
+      <button class="icon-btn" type="button" data-action="close-entry-detail" aria-label="상세 정보 닫기" title="닫기">${icon("x")}</button>
+    </div>
+    <h2 id="entry-detail-title">${escapeHtml(entry.subjectTitle)}</h2>
+    <dl>${fields.map(([label, value]) => `<div><dt>${label}</dt><dd>${escapeHtml(value)}</dd></div>`).join("")}</dl>
+  </dialog>`);
+  const dialog = document.querySelector(".entry-details");
+  dialog.addEventListener("close", () => dialog.remove());
+  dialog.addEventListener("click", (event) => {
+    const bounds = dialog.getBoundingClientRect();
+    if (event.target === dialog && (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom)) dialog.close();
+  });
+  dialog.showModal();
 }
 
 function renderTimetableCell(entries, day, slot) {
@@ -1343,6 +1437,15 @@ async function handleClick(event) {
 
   try {
     switch (action) {
+      case "jump-schedule-day":
+        jumpScheduleDay(button);
+        break;
+      case "show-entry-detail":
+        openEntryDetails(id, button.dataset.termId);
+        break;
+      case "close-entry-detail":
+        button.closest("dialog")?.close();
+        break;
       case "auth-mode":
         ui.authMode = button.dataset.mode || "login";
         render();
